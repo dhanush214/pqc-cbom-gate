@@ -6,6 +6,10 @@ on:
   pull_request:
     branches: [ "main" ]
 
+permissions:
+  contents: read
+  pull-requests: write
+
 jobs:
   cbom-pqc-check:
     runs-on: ubuntu-latest
@@ -31,3 +35,38 @@ jobs:
         with:
           name: cbom-report
           path: cbom.json
+
+      - name: Post CBOM Summary Comment on PR
+        if: always() && github.event_name == 'pull_request'
+        uses: actions/github-script@v7
+        with:
+          script: |
+            const fs = require('fs');
+            const cbom = JSON.parse(fs.readFileSync('cbom.json', 'utf8'));
+            const components = cbom.components || [];
+
+            let vulnerableCount = 0;
+            let rows = '';
+
+            for (const comp of components) {
+              const props = Object.fromEntries(comp.properties.map(p => [p.name, p.value]));
+              const isVuln = props.quantum_vulnerable === 'true';
+              if (isVuln) vulnerableCount++;
+              const status = isVuln ? '❌ FAIL (Quantum-Vulnerable)' : '✅ PASS';
+              rows += `| \`${props.source_file}\` | ${props.algorithm} | ${status} |\n`;
+            }
+
+            const header = vulnerableCount > 0
+              ? `### ❌ PQC CBOM Gate: BLOCKED\nFound **${vulnerableCount}** quantum-vulnerable asset(s). Migrate to NIST PQC (ML-KEM / ML-DSA) before merging.\n\n`
+              : `### ✅ PQC CBOM Gate: PASSED\nNo quantum-vulnerable certificates or source code detected.\n\n`;
+
+            const table = components.length > 0
+              ? `| Source File | Algorithm | Status |\n| :--- | :--- | :--- |\n${rows}`
+              : `_No cryptographic assets scanned in \`app/\`._`;
+
+            await github.rest.issues.createComment({
+              issue_number: context.issue.number,
+              owner: context.repo.owner,
+              repo: context.repo.repo,
+              body: header + table
+            });
