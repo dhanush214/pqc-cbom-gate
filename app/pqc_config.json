@@ -1,0 +1,6 @@
+{
+  "service": "pqc-cbom-gate-target",
+  "tls_key_exchange": "ML-KEM-768",
+  "digital_signature": "ML-DSA-65",
+  "compliance_standard": "NIST FIPS 203 / 204"
+}
